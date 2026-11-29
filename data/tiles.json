@@ -1,0 +1,282 @@
+{
+ "center": {
+  "lat": 42.357,
+  "lon": -71.08,
+  "h": 0.0
+ },
+ "source": "Boston Planning Dept 3D model (2026-06) + City of Cambridge GIS 3D (2023)",
+ "tiles": [
+  {
+   "name": "BOS_F_4",
+   "file": "BOS_F_4.glb",
+   "occ": "BOS_F_4.occ.gz",
+   "buildings": 24,
+   "triangles": 15897,
+   "min": [
+    -2664.9,
+    -779.9,
+    -42.9
+   ],
+   "max": [
+    -1264.5,
+    -404.3,
+    59.2
+   ]
+  },
+  {
+   "name": "BOS_F_5",
+   "file": "BOS_F_5.glb",
+   "occ": "BOS_F_5.occ.gz",
+   "buildings": 532,
+   "triangles": 144949,
+   "min": [
+    -2650.3,
+    -2501.2,
+    -46.4
+   ],
+   "max": [
+    -1065.6,
+    -729.6,
+    87.6
+   ]
+  },
+  {
+   "name": "BOS_G_4",
+   "file": "BOS_G_4.glb",
+   "occ": "BOS_G_4.occ.gz",
+   "buildings": 216,
+   "triangles": 50201,
+   "min": [
+    -1164.1,
+    -800.0,
+    -31.0
+   ],
+   "max": [
+    486.3,
+    528.4,
+    29.9
+   ]
+  },
+  {
+   "name": "BOS_G_5",
+   "file": "BOS_G_5.glb",
+   "occ": "BOS_G_5.occ.gz",
+   "buildings": 690,
+   "triangles": 186990,
+   "min": [
+    -1123.2,
+    -2350.7,
+    -44.6
+   ],
+   "max": [
+    503.7,
+    -729.5,
+    215.7
+   ]
+  },
+  {
+   "name": "BOS_H_3",
+   "file": "BOS_H_3.glb",
+   "occ": "BOS_H_3.occ.gz",
+   "buildings": 1288,
+   "triangles": 158984,
+   "min": [
+    129.3,
+    724.6,
+    -44.5
+   ],
+   "max": [
+    1971.6,
+    3341.4,
+    129.1
+   ]
+  },
+  {
+   "name": "BOS_H_4",
+   "file": "BOS_H_4.glb",
+   "occ": "BOS_H_4.occ.gz",
+   "buildings": 816,
+   "triangles": 224556,
+   "min": [
+    101.4,
+    -815.6,
+    -45.1
+   ],
+   "max": [
+    2012.8,
+    803.4,
+    187.8
+   ]
+  },
+  {
+   "name": "BOS_H_5",
+   "file": "BOS_H_5.glb",
+   "occ": "BOS_H_5.occ.gz",
+   "buildings": 738,
+   "triangles": 108182,
+   "min": [
+    383.3,
+    -2430.0,
+    -45.4
+   ],
+   "max": [
+    2022.2,
+    -677.3,
+    148.9
+   ]
+  },
+  {
+   "name": "BOS_I_4",
+   "file": "BOS_I_4.glb",
+   "occ": "BOS_I_4.occ.gz",
+   "buildings": 321,
+   "triangles": 89372,
+   "min": [
+    1909.2,
+    -864.3,
+    -44.6
+   ],
+   "max": [
+    3523.8,
+    785.2,
+    182.4
+   ]
+  },
+  {
+   "name": "BOS_I_5",
+   "file": "BOS_I_5.glb",
+   "occ": "BOS_I_5.occ.gz",
+   "buildings": 1028,
+   "triangles": 92851,
+   "min": [
+    1884.7,
+    -2313.5,
+    -46.4
+   ],
+   "max": [
+    3503.4,
+    -648.0,
+    54.2
+   ]
+  },
+  {
+   "name": "CAM_E_3",
+   "file": "CAM_E_3.glb",
+   "occ": "CAM_E_3.occ.gz",
+   "buildings": 1775,
+   "triangles": 201210,
+   "min": [
+    -4153.2,
+    729.4,
+    -53.6
+   ],
+   "max": [
+    -2546.9,
+    2337.0,
+    43.5
+   ]
+  },
+  {
+   "name": "CAM_E_4",
+   "file": "CAM_E_4.glb",
+   "occ": "CAM_E_4.occ.gz",
+   "buildings": 377,
+   "triangles": 26824,
+   "min": [
+    -3077.8,
+    -359.1,
+    -34.9
+   ],
+   "max": [
+    -2603.7,
+    800.2,
+    40.2
+   ]
+  },
+  {
+   "name": "CAM_F_3",
+   "file": "CAM_F_3.glb",
+   "occ": "CAM_F_3.occ.gz",
+   "buildings": 4097,
+   "triangles": 291985,
+   "min": [
+    -2616.6,
+    747.2,
+    -42.0
+   ],
+   "max": [
+    -1070.4,
+    2306.2,
+    38.8
+   ]
+  },
+  {
+   "name": "CAM_F_4",
+   "file": "CAM_F_4.glb",
+   "occ": "CAM_F_4.occ.gz",
+   "buildings": 1805,
+   "triangles": 135666,
+   "min": [
+    -2664.9,
+    -623.6,
+    -44.5
+   ],
+   "max": [
+    -1039.5,
+    797.7,
+    49.2
+   ]
+  },
+  {
+   "name": "CAM_G_3",
+   "file": "CAM_G_3.glb",
+   "occ": "CAM_G_3.occ.gz",
+   "buildings": 2045,
+   "triangles": 136633,
+   "min": [
+    -1103.1,
+    729.6,
+    -34.1
+   ],
+   "max": [
+    570.3,
+    2139.3,
+    69.7
+   ]
+  },
+  {
+   "name": "CAM_G_4",
+   "file": "CAM_G_4.glb",
+   "occ": "CAM_G_4.occ.gz",
+   "buildings": 354,
+   "triangles": 61789,
+   "min": [
+    -1126.0,
+    -21.2,
+    -34.3
+   ],
+   "max": [
+    915.8,
+    854.6,
+    77.0
+   ]
+  },
+  {
+   "name": "CAM_H_3",
+   "file": "CAM_H_3.glb",
+   "occ": "CAM_H_3.occ.gz",
+   "buildings": 263,
+   "triangles": 40484,
+   "min": [
+    375.2,
+    988.4,
+    -34.9
+   ],
+   "max": [
+    1584.7,
+    1904.6,
+    72.8
+   ]
+  }
+ ]
+}
