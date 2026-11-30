@@ -75,3 +75,8 @@ body.picking #cesiumContainer canvas { cursor: crosshair; }
   .cesium-viewer-animationContainer { display: none; }
   .cesium-viewer-timelineContainer { left: 0 !important; }
 }
+
+#objInfo { position: absolute; z-index: 7; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px;
+  font-size: 12px; pointer-events: none; min-width: 150px; }
+#objInfo.hidden { display: none; }
+#objInfo b { font-size: 13px; }

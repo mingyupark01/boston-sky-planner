@@ -1,5 +1,6 @@
 import { parseOcc, OccIndex } from './occ.js';
 import * as astro from './astro.js';
+import { Sky, starColor } from './sky.js';
 
 const C = Cesium;
 const TZ = 'America/New_York';
@@ -25,12 +26,12 @@ const S = {
   obs: { lat: 42.35390, lon: -71.09170, agl: 1.6, base: null },
   fp: { heading: 120, pitch: 5, fov: 60 },
   mode: 'map',           // 'map' | 'fp'
-  picking: false,
+  picking: false, aiming: false,
   skyline: null,         // Float32Array(720) elevation deg per 0.5 deg azimuth
   paths: null, events: null, dayKey: '',
   vis: null,
 };
-let viewer, scene, camera, google = null, cityModels = [], occ = new OccIndex(25), meta;
+let viewer, scene, camera, google = null, cityModels = [], occ = new OccIndex(25), meta, sky = null, drawnObjs = [];
 let centerM, centerMinv, sunBB, moonBB, moonPhaseKey = '', googleShader;
 const ovl = document.getElementById('overlay');
 const $ = (id) => document.getElementById(id);
@@ -86,6 +87,11 @@ function ecefDirToAzAlt(dir) {
   return { az: (Math.atan2(v.x, v.y) / DEG + 360) % 360, alt: Math.asin(Math.max(-1, Math.min(1, v.z))) / DEG };
 }
 
+function hfovDeg() {
+  const asp = scene.canvas.clientWidth / Math.max(1, scene.canvas.clientHeight);
+  return asp >= 1 ? S.fp.fov : 2 * Math.atan(Math.tan(S.fp.fov * DEG / 2) * asp) / DEG;
+}
+
 // Is direction (az, alt) from the observer blocked by a building?
 function blocked(az, alt) {
   if (!occ.ready) return null;
@@ -102,11 +108,9 @@ async function init() {
     navigationHelpButton: false, fullscreenButton: false, infoBox: false, selectionIndicator: false,
     timeline: true, animation: true, shadows: false, msaaSamples: 4,
   };
-  if (S.token) {
-    opts.terrain = C.Terrain.fromWorldTerrain();
-  } else {
-    opts.baseLayer = new C.ImageryLayer(new C.OpenStreetMapImageryProvider({ url: 'https://tile.openstreetmap.org/' }));
-  }
+  // ground imagery from OpenStreetMap (does not use Cesium ion quota); terrain only with a token
+  opts.baseLayer = new C.ImageryLayer(new C.OpenStreetMapImageryProvider({ url: 'https://tile.openstreetmap.org/' }));
+  if (S.token) opts.terrain = C.Terrain.fromWorldTerrain();
   viewer = new C.Viewer('cesiumContainer', opts);
   scene = viewer.scene; camera = viewer.camera;
   scene.sun.show = false; scene.moon.show = false;
@@ -136,6 +140,7 @@ async function init() {
   viewer.clock.shouldAnimate = false;
 
   meta = await (await fetch('data/tiles.json')).json();
+  fetch('data/sky.json').then(r => r.json()).then(d => { sky = new Sky(d); }).catch(e => console.warn('sky data', e));
   const cen = C.Cartesian3.fromDegrees(meta.center.lon, meta.center.lat, meta.center.h);
   centerM = C.Transforms.eastNorthUpToFixedFrame(cen);
   centerMinv = C.Matrix4.inverse(centerM, new C.Matrix4());
@@ -162,6 +167,28 @@ async function init() {
         return [o, C.Cartesian3.add(o, C.Cartesian3.multiplyByScalar(d, 2500, new C.Cartesian3()), new C.Cartesian3())];
       }, false),
       width: 3, material: new C.PolylineDashMaterialProperty({ color }), clampToGround: false,
+    },
+    show: new C.CallbackProperty(() => S.mode === 'map', false),
+  });
+  // camera view wedge on the map (where the 1st-person view will look)
+  viewer.entities.add({
+    polyline: {
+      positions: new C.CallbackProperty(() => {
+        const o = obsECEF(); const hf = hfovDeg(); const L = 1200;
+        const pt = (az) => C.Cartesian3.add(o, C.Cartesian3.multiplyByScalar(azAltToEcefDir(az, 0), L, new C.Cartesian3()), new C.Cartesian3());
+        return [pt(S.fp.heading - hf / 2), o, pt(S.fp.heading + hf / 2)];
+      }, false),
+      width: 2, material: C.Color.WHITE.withAlpha(0.85),
+    },
+    show: new C.CallbackProperty(() => S.mode === 'map', false),
+  });
+  viewer.entities.add({
+    polyline: {
+      positions: new C.CallbackProperty(() => {
+        const o = obsECEF();
+        return [o, C.Cartesian3.add(o, C.Cartesian3.multiplyByScalar(azAltToEcefDir(S.fp.heading, 0), 1500, new C.Cartesian3()), new C.Cartesian3())];
+      }, false),
+      width: 2, material: new C.PolylineDashMaterialProperty({ color: C.Color.WHITE.withAlpha(0.6) }),
     },
     show: new C.CallbackProperty(() => S.mode === 'map', false),
   });
@@ -212,7 +239,14 @@ async function loadGoogle() {
   }
 }
 
-let cityLoading = false;
+let cityLoading = false, _cityShader = null;
+function cityShader() {
+  if (!_cityShader) _cityShader = new C.CustomShader({
+    uniforms: { u_bright: { type: C.UniformType.FLOAT, value: 1.0 } },
+    fragmentShaderText: `void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) { material.diffuse *= u_bright; }`,
+  });
+  return _cityShader;
+}
 async function loadCityModels() {
   if (cityModels.length || cityLoading) { applyLayers(); return; }
   cityLoading = true;
@@ -221,7 +255,7 @@ async function loadCityModels() {
   let n = 0;
   await Promise.all(meta.tiles.map(async (tl) => {
     try {
-      const m = await C.Model.fromGltfAsync({ url: 'data/' + tl.file, modelMatrix: mm, forwardAxis: C.Axis.X, shadows: C.ShadowMode.ENABLED });
+      const m = await C.Model.fromGltfAsync({ url: 'data/' + tl.file, modelMatrix: mm, forwardAxis: C.Axis.X, shadows: C.ShadowMode.ENABLED, customShader: cityShader() });
       m.show = $('chkCity').checked;
       scene.primitives.add(m); cityModels.push(m);
     } catch (e) { console.warn(tl.file, e); }
@@ -256,6 +290,7 @@ function applyLayers() {
   for (const m of cityModels) m.show = city;
   scene.globe.show = S.token ? !g : false;
   viewer.shadows = $('chkShadows').checked;
+  if (scene.skyBox) scene.skyBox.show = $('chkSkybox').checked;
 }
 
 // ---------------- observer placement ----------------
@@ -373,7 +408,7 @@ function setupFpControls() {
   const ptrs = new Map(); let pinch0 = null;
   cv.addEventListener('pointerdown', (e) => {
     if (S.mode !== 'fp') return;
-    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); cv.setPointerCapture(e.pointerId);
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }); cv.setPointerCapture(e.pointerId);
     document.body.classList.add('dragging');
     if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch0 = { d: Math.hypot(a.x - b.x, a.y - b.y), fov: S.fp.fov }; }
   });
@@ -394,7 +429,12 @@ function setupFpControls() {
       S.fp.fov = Math.max(3, Math.min(110, pinch0.fov * pinch0.d / d)); applyFpCamera();
     }
   });
-  const up = (e) => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch0 = null; if (!ptrs.size) { document.body.classList.remove('dragging'); writeHash(); } };
+  const up = (e) => {
+    const p = ptrs.get(e.pointerId);
+    if (p && e.type === 'pointerup' && ptrs.size === 1 && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < 4) {
+      const r = cv.getBoundingClientRect(); showObjInfo(e.clientX - r.left, e.clientY - r.top);
+    }
+    ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch0 = null; if (!ptrs.size) { document.body.classList.remove('dragging'); writeHash(); } };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   cv.addEventListener('wheel', (e) => {
     if (S.mode !== 'fp') return;
@@ -412,7 +452,7 @@ function setupFpControls() {
   // pick location on map
   const h = new C.ScreenSpaceEventHandler(cv);
   h.setInputAction(async (ev) => {
-    if (!S.picking || S.mode !== 'map') return;
+    if ((!S.picking && !S.aiming) || S.mode !== 'map') return;
     const ray = camera.getPickRay(ev.position);
     const o = toLocal(ray.origin), d = dirToLocal(ray.direction);
     let hit = occ.raycast(arr(o), arr(d), 0, 50000, false);
@@ -425,6 +465,18 @@ function setupFpControls() {
       if (Math.abs(d.z) < 1e-6) return;
       const tt = (gz - o.z) / d.z; if (tt < 0) return;
       x = o.x + d.x * tt; y = o.y + d.y * tt;
+    }
+    if (S.aiming) {
+      // aim the 1st-person camera at the clicked point (building surface or ground)
+      const tgt = hit ? fromLocal(...hit.p) : fromLocal(x, y, toLocal(C.Cartesian3.fromDegrees(meta.center.lon, meta.center.lat, GROUND_FALLBACK)).z);
+      const dir = C.Cartesian3.normalize(C.Cartesian3.subtract(tgt, obsECEF(), new C.Cartesian3()), new C.Cartesian3());
+      const aa = ecefDirToAzAlt(dir);
+      S.fp.heading = aa.az; S.fp.pitch = Math.max(-60, Math.min(85, aa.alt));
+      setAiming(false);
+      const dist = C.Cartesian3.distance(tgt, obsECEF());
+      status(`방향 ${aa.az.toFixed(1)}°, 올려본 각 ${aa.alt.toFixed(1)}°, 거리 ${dist < 1000 ? dist.toFixed(0) + ' m' : (dist / 1000).toFixed(2) + ' km'}`, 4000);
+      enterFp();
+      return;
     }
     const c = C.Cartographic.fromCartesian(fromLocal(x, y, 0));
     S.picking = false; document.body.classList.remove('picking'); $('btnPick').classList.remove('active');
@@ -462,7 +514,9 @@ function frame() {
   const skyUp = C.Cartesian3.subtract(upE, along, new C.Cartesian3());
   if (C.Cartesian3.magnitude(skyUp) > 1e-6) { moonBB.alignedAxis = C.Cartesian3.normalize(skyUp, skyUp); moonBB.rotation = -mi.limb * DEG; }
   // darken Google tiles at night
-  if (googleShader) googleShader.setUniform('u_bright', Math.max(0.16, Math.min(1, (sun.alt + 7) / 10)));
+  const bright = Math.max(0.16, Math.min(1, (sun.alt + 7) / 10));
+  if (googleShader) googleShader.setUniform('u_bright', bright);
+  if (_cityShader) _cityShader.setUniform('u_bright', bright);
   if (S.mode === 'fp') { camera.setView({ destination: o, orientation: { heading: S.fp.heading * DEG, pitch: S.fp.pitch * DEG, roll: 0 } }); }
   drawOverlay(date, ao);
 }
@@ -500,6 +554,8 @@ function drawOverlay(date, ao) {
     g.beginPath(); g.moveTo(p.x, p.y - (big ? 10 : 5)); g.lineTo(p.x, p.y + (big ? 10 : 5)); g.stroke();
     g.fillText(names[az] || String(az), p.x, p.y + (big ? 24 : 18));
   }
+  drawnObjs = [];
+  if (sky && ($('chkStars').checked || $('chkCons').checked)) drawSky(g, proj, date, ao, w, h);
   // current sun / moon rings (dashed = hidden behind a building)
   for (const [body, color] of [['Sun', '#ffb547'], ['Moon', '#b9c8ff']]) {
     const q = astro.bodyHorizon(body, date, ao);
@@ -538,6 +594,87 @@ function drawOverlay(date, ao) {
   drawPath(S.paths.moon, 'rgba(159,182,255,0.9)');
 }
 
+// stars, planets and constellations in the 1st-person overlay
+function drawSky(g, proj, date, ao, w, h) {
+  sky.update(date, ao);
+  const sunAlt = astro.bodyHorizon('Sun', date, ao).alt;
+  const dark = Math.max(0, Math.min(1, (-sunAlt - 1) / 11));     // 0 by day, 1 when fully dark
+  const vis = (az, alt) => alt > -0.3 && alt > skylineAt(az) + 0.05;
+  // quick view-cone test in the observer frame
+  const hd = S.fp.heading * DEG, pt = S.fp.pitch * DEG;
+  const f = [Math.sin(hd) * Math.cos(pt), Math.cos(hd) * Math.cos(pt), Math.sin(pt)];
+  const asp = w / h, half = Math.atan(Math.tan(camera.frustum.fovy / 2) * Math.hypot(1, asp));
+  const cosLim = Math.cos(Math.min(Math.PI / 2, half + 0.05));
+  const inView = (az, alt) => { const a = az * DEG, e = alt * DEG; return Math.sin(a) * Math.cos(e) * f[0] + Math.cos(a) * Math.cos(e) * f[1] + Math.sin(e) * f[2] > cosLim; };
+  const lineA = 0.18 + 0.32 * dark, starA = 0.35 + 0.65 * dark;
+  if ($('chkCons').checked) {
+    g.strokeStyle = `rgba(140,170,255,${lineA})`; g.lineWidth = 1;
+    for (const seg of sky.lines) {
+      let prev = null;
+      for (const p of seg) {
+        const q = vis(p.az, p.alt) && inView(p.az, p.alt) ? proj(p.az, p.alt) : null;
+        if (q && prev) { g.beginPath(); g.moveTo(prev.x, prev.y); g.lineTo(q.x, q.y); g.stroke(); }
+        prev = q;
+      }
+    }
+    g.fillStyle = `rgba(160,185,255,${0.35 + 0.4 * dark})`; g.font = '12px sans-serif'; g.textAlign = 'center';
+    for (const c of sky.cons) {
+      if (!vis(c.az, c.alt) || !inView(c.az, c.alt)) continue;
+      const q = proj(c.az, c.alt); if (q) g.fillText(c.ko, q.x, q.y);
+    }
+  }
+  if (!$('chkStars').checked) return;
+  const fov = S.fp.fov;
+  const lim = Math.max(3.8, Math.min(5.6, 3.8 + 2.5 * Math.log10(60 / fov)));
+  g.font = '11px sans-serif'; g.textAlign = 'left';
+  for (const s of sky.stars) {
+    if (s.mag > lim) break;
+    if (!vis(s.az, s.alt) || !inView(s.az, s.alt)) continue;
+    const q = proj(s.az, s.alt); if (!q) continue;
+    const r = Math.max(0.7, (lim + 1.6 - s.mag) * 0.62);
+    const [cr, cg, cb] = starColor(s.bv);
+    const a = starA * Math.min(1, lim - s.mag + 0.7);
+    g.fillStyle = `rgba(${cr | 0},${cg | 0},${cb | 0},${a})`;
+    g.beginPath(); g.arc(q.x, q.y, r, 0, 7); g.fill();
+    drawnObjs.push({ x: q.x, y: q.y, kind: 'star', o: s });
+    if ((s.mag < 1.6 || (fov < 35 && s.mag < 2.6)) && (s.ko || s.en)) {
+      g.fillStyle = `rgba(235,240,255,${0.45 + 0.5 * dark})`; g.fillText(s.ko || s.en, q.x + r + 3, q.y + 4);
+    }
+  }
+  for (const p of sky.planets) {
+    if (p.mag > 6 || !vis(p.az, p.alt) || !inView(p.az, p.alt)) continue;
+    const q = proj(p.az, p.alt); if (!q) continue;
+    const r = Math.max(2.2, (lim + 2 - p.mag) * 0.62);
+    g.fillStyle = p.color; g.globalAlpha = Math.max(0.55, starA);
+    g.beginPath(); g.arc(q.x, q.y, r, 0, 7); g.fill();
+    g.strokeStyle = p.color; g.lineWidth = 1; g.beginPath(); g.arc(q.x, q.y, r + 4, 0, 7); g.stroke();
+    g.globalAlpha = 1; g.fillStyle = '#ffe9b0'; g.font = 'bold 12px sans-serif';
+    g.fillText(p.ko, q.x + r + 6, q.y + 4); g.font = '11px sans-serif';
+    drawnObjs.push({ x: q.x, y: q.y, kind: 'planet', o: p });
+  }
+}
+
+function showObjInfo(x, y) {
+  const box = $('objInfo');
+  let best = null, bd = 16;
+  for (const d of drawnObjs) { const dd = Math.hypot(d.x - x, d.y - y); if (dd < bd) { bd = dd; best = d; } }
+  if (!best) { box.classList.add('hidden'); return false; }
+  const o = best.o;
+  const b = blocked(o.az, o.alt);
+  const conName = (abbr) => { const c = sky.cons.find(c => c.id === abbr); return c ? c.ko : abbr; };
+  let html;
+  if (best.kind === 'planet') html = `<b>${o.ko}</b> (${o.body})<br>행성 · 밝기 ${o.mag.toFixed(1)}등급`;
+  else {
+    const parts = o.desig.split(' '); const con = parts.length > 1 ? conName(parts[parts.length - 1]) : '';
+    html = `<b>${o.ko || o.en || o.desig || '이름 없는 별'}</b>${o.en && o.ko ? ` (${o.en})` : ''}<br>${con ? con + ' ' + parts.slice(0, -1).join(' ') + ' · ' : ''}밝기 ${o.mag.toFixed(1)}등급`;
+  }
+  html += `<br>방위 ${o.az.toFixed(1)}° · 고도 ${o.alt.toFixed(1)}°${b ? ' · <span class="bad">가려짐</span>' : ''}`;
+  box.innerHTML = html; box.classList.remove('hidden');
+  box.style.left = Math.min(window.innerWidth - 200, x + 14) + 'px'; box.style.top = Math.max(10, y - 10) + 'px';
+  clearTimeout(showObjInfo.t); showObjInfo.t = setTimeout(() => box.classList.add('hidden'), 6000);
+  return true;
+}
+
 // ---------------- periodic UI ----------------
 function uiTick() {
   if (!viewer) return;
@@ -573,6 +710,16 @@ function uiTick() {
   const asp = scene.canvas.clientWidth / scene.canvas.clientHeight;
   const hfov = asp >= 1 ? S.fp.fov : 2 * Math.atan(Math.tan(S.fp.fov * DEG / 2) * asp) / DEG;
   $('lensInfo').textContent = S.mode === 'fp' ? `화각 ${hfov.toFixed(1)}° ≈ 35mm 환산 ${(18 / Math.tan(hfov * DEG / 2)).toFixed(0)} mm (휠/핀치로 줌)` : '1인칭 시점에서 드래그로 둘러보고, 휠로 화각을 바꿔요';
+  if (sky) {
+    sky.update(date, ao);
+    const list = sky.brightest(skylineAt, 6);
+    const dir = (az) => ['북', '북동', '동', '남동', '남', '남서', '서', '북서'][Math.round(az / 45) % 8];
+    $('brightNow').innerHTML = (sun.alt > -4 ? '아직 밝아서 별은 잘 안 보여요. 지금 떠 있는 밝은 천체:<br>' : '지금 보이는 밝은 천체 (건물 위):<br>') +
+      (list.length ? list.map(o => `${o.planet ? '🪐' : '⭐'} <b>${o.name}</b> ${o.mag.toFixed(1)}등급 · ${dir(o.az)} ${o.alt.toFixed(0)}°`).join('<br>') : '없음');
+  }
+  $('ctrlHint').textContent = S.mode === 'fp'
+    ? '드래그: 둘러보기 · 휠/핀치: 화각 · 방향키 · 별/행성을 클릭하면 정보'
+    : '지도: 드래그 이동 · 휠 확대 · Ctrl+드래그(또는 휠 버튼 드래그) 회전·기울이기. 흰 부채꼴이 1인칭 시야예요.';
   for (const b of document.querySelectorAll('.speeds button')) b.classList.toggle('active', viewer.clock.shouldAnimate ? +b.dataset.speed === viewer.clock.multiplier : +b.dataset.speed === 0);
   drawChart();
 }
@@ -738,8 +885,14 @@ function setupUI() {
     sel.value = '';
   };
   $('btnMode').onclick = () => S.mode === 'fp' ? mapView(true) : enterFp();
+  $('btnAim').onclick = () => {
+    if (S.mode === 'fp') mapView(true);
+    setPicking(false); setAiming(!S.aiming);
+    if (S.aiming) status('지도에서 바라볼 대상(건물, 다리 등)을 클릭하세요', 4000);
+  };
   $('btnPick').onclick = () => {
     if (S.mode === 'fp') mapView(true);
+    setAiming(false);
     S.picking = !S.picking;
     document.body.classList.toggle('picking', S.picking); $('btnPick').classList.toggle('active', S.picking);
     if (S.picking) status('지도에서 서 있을 곳을 클릭하세요 (건물을 누르면 옥상 위)', 4000);
@@ -762,13 +915,16 @@ function setupUI() {
     if (e) { viewer.clock.shouldAnimate = false; setTimeDate(e); writeHashSoon(); }
     else status('오늘은 해당 이벤트가 없어요', 2500);
   };
-  for (const id of ['chkGoogle', 'chkCity', 'chkShadows']) $(id).onchange = () => { if (id === 'chkCity' && $(id).checked) loadCityModels(); applyLayers(); };
+  for (const id of ['chkGoogle', 'chkCity', 'chkShadows', 'chkSkybox']) $(id).onchange = () => { if (id === 'chkCity' && $(id).checked) loadCityModels(); applyLayers(); };
   $('btnSettings').onclick = () => $('tokenDlg').classList.remove('hidden');
   $('btnCopy').onclick = async () => { writeHash(); try { await navigator.clipboard.writeText(location.href); status('링크를 복사했어요', 2000); } catch (e) { status(location.href, 6000); } };
   $('btnCollapse').onclick = () => { $('panel').classList.toggle('collapsed'); $('btnCollapse').textContent = $('panel').classList.contains('collapsed') ? '+' : '–'; };
   $('btnChart').onclick = () => { $('chartBox').classList.toggle('collapsed'); $('btnChart').textContent = $('chartBox').classList.contains('collapsed') ? '+' : '–'; };
   setupFpControls();
 }
+
+function setAiming(v) { S.aiming = v; document.body.classList.toggle('picking', v || S.picking); $('btnAim').classList.toggle('active', v); }
+function setPicking(v) { S.picking = v; document.body.classList.toggle('picking', v || S.aiming); $('btnPick').classList.toggle('active', v); }
 
 // ---------------- URL hash (shareable scene) ----------------
 function writeHash() {

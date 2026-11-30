@@ -25,8 +25,10 @@
       <h3>시점</h3>
       <div class="row">
         <button id="btnMode" class="primary">1인칭 시점으로</button>
-        <button id="btnPick" title="지도에서 클릭해 위치 지정">📍 위치 지정</button>
+        <button id="btnPick" title="지도에서 클릭해 서 있을 곳 지정">📍 서 있을 곳</button>
+        <button id="btnAim" title="지도에서 바라볼 대상을 클릭">🎯 바라볼 곳</button>
       </div>
+      <div class="small" id="ctrlHint"></div>
       <div class="row">
         <select id="presets"><option value="">장소 바로가기…</option></select>
       </div>
@@ -71,6 +73,7 @@
     <section>
       <h3>지금 하늘</h3>
       <div id="skyNow" class="kv"></div>
+      <div id="brightNow" class="small" style="margin-top:6px"></div>
     </section>
 
     <section>
@@ -84,12 +87,15 @@
       <label class="chk"><input type="checkbox" id="chkGoogle" checked> 구글 실사 3D</label>
       <label class="chk"><input type="checkbox" id="chkCity"> 시 3D 건물 모델 (계산용 데이터)</label>
       <label class="chk"><input type="checkbox" id="chkPaths" checked> 해·달 궤적 / 방위 눈금</label>
+      <label class="chk"><input type="checkbox" id="chkStars" checked> 별·행성 (밝은 별 이름)</label>
+      <label class="chk"><input type="checkbox" id="chkCons" checked> 별자리 선·이름</label>
+      <label class="chk"><input type="checkbox" id="chkSkybox" checked> 은하수 배경 이미지</label>
       <label class="chk"><input type="checkbox" id="chkShadows"> 그림자</label>
       <div class="row"><button id="btnSettings">⚙ 토큰 설정</button><button id="btnCopy">🔗 이 장면 링크 복사</button></div>
     </section>
     <footer class="small">
       건물 데이터: Boston Planning Department 3D Model (2026-06), City of Cambridge GIS 3D (2023).
-      천체 계산: astronomy-engine. 해·달이 건물에 가려지는지는 시 3D 모델 기준으로 계산합니다 (나무·간판은 미포함).
+      천체 계산: astronomy-engine. 별 목록·별자리: d3-celestial (HYG/Hipparcos). 해·달이 건물에 가려지는지는 시 3D 모델 기준으로 계산합니다 (나무·간판은 미포함).
     </footer>
   </div>
 </aside>
@@ -101,6 +107,7 @@
 </div>
 
 <div id="status"></div>
+<div id="objInfo" class="hidden"></div>
 
 <!-- token dialog -->
 <div id="tokenDlg" class="modal hidden">
